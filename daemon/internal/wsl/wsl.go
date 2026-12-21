@@ -100,6 +100,22 @@ func DefaultDistro(ctx context.Context, run Runner) (string, error) {
 	return "", nil
 }
 
+// DefaultRunning reports whether the default distribution is running. It
+// reads `wsl --list --verbose`, which does not boot anything. It returns
+// false when there is no default distribution.
+func DefaultRunning(ctx context.Context, run Runner) (bool, error) {
+	distros, err := List(ctx, run)
+	if err != nil {
+		return false, err
+	}
+	for _, d := range distros {
+		if d.Default {
+			return d.Running, nil
+		}
+	}
+	return false, nil
+}
+
 // KernelVersion parses the WSL kernel version from `wsl --version`.
 func KernelVersion(ctx context.Context, run Runner) (string, error) {
 	out, err := run(ctx, "--version")
