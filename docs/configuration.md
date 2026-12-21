@@ -11,6 +11,27 @@ same file to locate the daemon's IPC endpoint.
 | `state_dir` | `%LOCALAPPDATA%\Envorca` | `$XDG_DATA_HOME/envorca` (`~/.local/share/envorca`) |
 | `log_level` | `info`                   | `info`                            |
 | `socket`    | `\\.\pipe\envorca`       | `<state_dir>/run/envorca.sock`    |
+| `monitor_interval` | `5m`              | `5m`                              |
+| `auto_repair` | `false`                | `false`                           |
+
+## Background monitoring
+
+The daemon checks the environment on startup and then every
+`monitor_interval` (a Go duration such as `5m` or `90s`; minimum `30s`; `0`
+or `off` disables it). When a component's status changes it publishes a
+`status_changed` event (and `overall_changed` for the overall status), visible
+in `envorca events`, and records a diagnostic snapshot. Unchanged checks are
+not recorded, so the history is not flooded.
+
+Background checks are passive: they never boot a stopped WSL distribution, so
+monitoring does not keep an idle WSL VM (and its memory) alive. While the
+distribution is stopped, the container check is skipped and keeps its last
+known status. `envorca status` and `envorca doctor` still run full checks.
+
+With `auto_repair: true`, the monitor applies repairs that need no
+confirmation (today `wsl.start`), once per incident: it does not retry until
+the component has been healthy again. Repairs that need confirmation
+(`wsl.restart`) are never applied automatically.
 
 ## Example
 
@@ -18,6 +39,8 @@ same file to locate the daemon's IPC endpoint.
 state_dir: C:\Users\me\AppData\Local\Envorca
 log_level: debug
 socket: \\.\pipe\envorca
+monitor_interval: 5m
+auto_repair: false
 ```
 
 ## Endpoint overrides
@@ -30,6 +53,13 @@ resolution rule across daemon, CLI, and tests.
 When a config file is present (via `ENVORCA_CONFIG` or `--config`), the CLI
 reads its `socket` field to locate the daemon, so a custom socket set in the
 config is respected by both daemon and clients.
+
+## Daemon binary
+
+`envorca start` launches the daemon binary from, in order: the
+`ENVORCA_DAEMON_BIN` environment variable, the directory containing the
+`envorca` executable, then `PATH`. The config file the CLI resolved is passed
+to the daemon through `ENVORCA_CONFIG`.
 
 ## State layout
 
