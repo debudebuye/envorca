@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	envorcav1 "envorca.dev/envorca/api/gen/go/envorca/v1"
 	"envorca.dev/envorca/cli/internal/client"
 )
 
@@ -71,21 +72,9 @@ var repairCmd = &cobra.Command{
 			}
 		}
 
-		failures := 0
-		for _, a := range plan.Actions {
-			outcome, err := client.ExecuteRepair(ctx, conn, a.ActionId, yes, 30*time.Second)
-			if err != nil {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s: failed — %v\n", a.ActionId, err)
-				failures++
-				continue
-			}
-			if outcome.Success {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s: ok%s\n", a.ActionId, outcomeLabel(outcome.Verification))
-			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s: failed — %s\n", a.ActionId, outcome.Result)
-				failures++
-			}
-		}
+		failures := applyRepairs(cmd.OutOrStdout(), plan.Actions, func(actionID string, confirmed bool) (*envorcav1.RepairOutcome, error) {
+			return client.ExecuteRepair(ctx, conn, actionID, confirmed, 30*time.Second)
+		})
 		if failures == 0 {
 			fmt.Fprintln(cmd.OutOrStdout(), "\nAll repairs applied. Run 'envorca doctor' to confirm.")
 		} else {
@@ -93,6 +82,40 @@ var repairCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// executeFunc runs one repair action on the daemon.
+type executeFunc func(actionID string, confirmed bool) (*envorcav1.RepairOutcome, error)
+
+// applyRepairs runs the authorized actions in order, prints each result, and
+// returns the number of failures. It is only called once the user has
+// authorized every listed action (--yes or the prompt), so confirmation-gated
+// actions are sent as confirmed. Several actions can target one component
+// (e.g. wsl.start then wsl.restart); once one has repaired it, the rest are
+// skipped rather than reported as failures.
+func applyRepairs(w io.Writer, actions []*envorcav1.RepairAction, execute executeFunc) int {
+	failures := 0
+	fixed := map[string]bool{}
+	for _, a := range actions {
+		if fixed[a.ComponentId] {
+			fmt.Fprintf(w, "  %s: skipped (%s already repaired)\n", a.ActionId, a.ComponentId)
+			continue
+		}
+		outcome, err := execute(a.ActionId, true)
+		if err != nil {
+			fmt.Fprintf(w, "  %s: failed — %v\n", a.ActionId, err)
+			failures++
+			continue
+		}
+		if outcome.Success {
+			fixed[a.ComponentId] = true
+			fmt.Fprintf(w, "  %s: ok%s\n", a.ActionId, outcomeLabel(outcome.Verification))
+		} else {
+			fmt.Fprintf(w, "  %s: failed — %s\n", a.ActionId, outcome.Result)
+			failures++
+		}
+	}
+	return failures
 }
 
 func outcomeLabel(verification string) string {
