@@ -10,7 +10,8 @@ it safely. No admin rights required.
 
 WHAT IT DOES
   doctor    diagnose the whole WSL2 + Docker environment (7 health probes)
-  repair    propose and apply safe fixes, with confirmation
+  repair    propose and apply safe fixes, with confirmation (today:
+            start / restart WSL; other issues get a manual recommendation)
   status    quick overall health overview
   events    stream daemon events in real time
   history   recorded diagnostics and repairs (local SQLite)
@@ -34,7 +35,8 @@ REPOSITORY
     daemon/   envorcad - all infrastructure logic (WSL2, Docker, probes,
               repairs, history, events)
     cli/      envorca - thin Cobra client, zero infrastructure logic
-  endpoints the daemon exposes: binary, no Go runtime needed at runtime.
+  Each module builds to a self-contained binary: no Go runtime needed at
+  runtime.
 
 CI/CD
   Every push to main rebuilds the Windows binaries and publishes an
