@@ -27,6 +27,7 @@ import (
 	"envorca.dev/envorca/daemon/internal/diagnosis"
 	"envorca.dev/envorca/daemon/internal/events"
 	"envorca.dev/envorca/daemon/internal/logging"
+	"envorca.dev/envorca/daemon/internal/monitor"
 	"envorca.dev/envorca/daemon/internal/recovery"
 	"envorca.dev/envorca/daemon/internal/state"
 	"envorca.dev/envorca/daemon/internal/version"
@@ -106,6 +107,31 @@ func run() error {
 	hs.SetServingStatus("envorca.v1.Daemon", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(grpcServer, hs)
 
+	// Background monitoring. Validated by config.Load, so the error is nil.
+	interval, _ := cfg.Monitor()
+	monCtx, monCancel := context.WithCancel(ctx)
+	defer monCancel()
+	monDone := make(chan struct{})
+	if interval > 0 {
+		mon := monitor.New(monitor.Options{
+			Registry:   reg,
+			Bus:        bus,
+			Log:        logger,
+			Interval:   interval,
+			Recorder:   db,
+			Recovery:   rec,
+			AutoRepair: cfg.AutoRepair,
+		})
+		go func() {
+			defer close(monDone)
+			mon.Run(monCtx)
+		}()
+		logger.Info("background monitor enabled", "interval", interval.String(), "auto_repair", cfg.AutoRepair)
+	} else {
+		close(monDone)
+		logger.Info("background monitor disabled")
+	}
+
 	pidFile := filepath.Join(cfg.RuntimeDir(), "envorca.pid")
 	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 		return fmt.Errorf("write pid file: %w", err)
@@ -125,6 +151,9 @@ func run() error {
 	stop := func(reason string) {
 		stopOnce.Do(func() {
 			bus.Publish(events.Event{Level: "info", Component: "daemon", Name: "stopping", Fields: map[string]any{"reason": reason}})
+			// Stop the monitor before the database it records to is closed.
+			monCancel()
+			<-monDone
 			grpcServer.GracefulStop()
 			ipc.Cleanup(endpoint)
 			db.Close()
