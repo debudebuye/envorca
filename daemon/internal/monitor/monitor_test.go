@@ -48,8 +48,12 @@ func (w *world) registry(t *testing.T) *health.Registry {
 }
 
 var (
-	healthy    = func() envorcav1.ComponentStatus { return envorcav1.ComponentStatus{Status: envorcav1.Status_HEALTHY, Summary: "ok"} }
-	bootFailed = func() envorcav1.ComponentStatus { return envorcav1.ComponentStatus{Status: envorcav1.Status_CRITICAL, Summary: "Linux environment failed to start", SafeToFix: true} }
+	healthy = func() envorcav1.ComponentStatus {
+		return envorcav1.ComponentStatus{Status: envorcav1.Status_HEALTHY, Summary: "ok"}
+	}
+	bootFailed = func() envorcav1.ComponentStatus {
+		return envorcav1.ComponentStatus{Status: envorcav1.Status_CRITICAL, Summary: "Linux environment failed to start", Code: health.CodeWSLBootFailed, SafeToFix: true}
+	}
 )
 
 type fakeRecorder struct {
@@ -145,7 +149,9 @@ func TestBaselineReportsUnhealthyComponents(t *testing.T) {
 }
 
 func TestSkippedKeepsLastKnownStatus(t *testing.T) {
-	w := &world{wsl: healthy, container: func() envorcav1.ComponentStatus { return envorcav1.ComponentStatus{Status: envorcav1.Status_CRITICAL, Summary: "docker down"} }}
+	w := &world{wsl: healthy, container: func() envorcav1.ComponentStatus {
+		return envorcav1.ComponentStatus{Status: envorcav1.Status_CRITICAL, Summary: "docker down"}
+	}}
 	m, bus, rec := newMonitor(t, w, Options{})
 	ctx := context.Background()
 	m.Check(ctx)

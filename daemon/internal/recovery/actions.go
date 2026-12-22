@@ -9,9 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	envorcav1 "envorca.dev/envorca/api/gen/go/envorca/v1"
+	"envorca.dev/envorca/daemon/internal/health"
 	"envorca.dev/envorca/daemon/internal/wsl"
 )
 
@@ -116,10 +116,9 @@ func wslCritical(components []*envorcav1.ComponentStatus, predicate func(*envorc
 	return false
 }
 
-func summaryHas(c *envorcav1.ComponentStatus, keywords ...string) bool {
-	s := strings.ToLower(c.Summary)
-	for _, k := range keywords {
-		if strings.Contains(s, k) {
+func hasCode(c *envorcav1.ComponentStatus, codes ...string) bool {
+	for _, k := range codes {
+		if c.Code == k {
 			return true
 		}
 	}
@@ -139,7 +138,7 @@ func (WSLStartAction) Description() string {
 func (WSLStartAction) RequiresConfirmation() bool { return false }
 func (WSLStartAction) CanExecute(c []*envorcav1.ComponentStatus) bool {
 	return wslCritical(c, func(s *envorcav1.ComponentStatus) bool {
-		return summaryHas(s, "failed to start")
+		return hasCode(s, health.CodeWSLBootFailed)
 	})
 }
 func (WSLStartAction) Execute(ctx context.Context, runner wsl.Runner) error {
@@ -171,7 +170,7 @@ func (WSLRestartAction) Description() string {
 func (WSLRestartAction) RequiresConfirmation() bool { return true }
 func (WSLRestartAction) CanExecute(c []*envorcav1.ComponentStatus) bool {
 	return wslCritical(c, func(s *envorcav1.ComponentStatus) bool {
-		return summaryHas(s, "failed to start", "could not query", "broken")
+		return hasCode(s, health.CodeWSLBootFailed, health.CodeWSLQueryFailed)
 	})
 }
 func (WSLRestartAction) Execute(ctx context.Context, runner wsl.Runner) error {
