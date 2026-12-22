@@ -123,11 +123,12 @@ func TestRenderDoctorHealthyAndProblems(t *testing.T) {
 				Reason:         "boot failed",
 				Recommendation: "restart wsl",
 				SafeToFix:      true,
+				Code:           "WSL_BOOT_FAILED",
 			},
 		},
 	})
 	out := buf.String()
-	for _, want := range []string{"ENVORCA DOCTOR", "Overall:", "WARNING", "CRITICAL", "Why: boot failed", "Recommend: restart wsl", "envorca repair"} {
+	for _, want := range []string{"ENVORCA DOCTOR", "Overall:", "WARNING", "CRITICAL", "Why: boot failed", "Recommend: restart wsl", "Code: WSL_BOOT_FAILED", "envorca repair"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("doctor output missing %q:\n%s", want, out)
 		}
