@@ -12,9 +12,8 @@ import (
 	"envorca.dev/envorca/daemon/internal/wsl"
 )
 
-// dnsCheckHost is the name resolved to test DNS. A developer-relevant host
-// with highly available DNS.
-const dnsCheckHost = "github.com"
+// dnsCheckHost is the name resolved to test DNS.
+const dnsCheckHost = wsl.DNSCheckHost
 
 // Per-step budgets inside the network probe. A broken resolver inside WSL
 // typically hangs until the resolv.conf timeout, so the Linux lookup gets the
@@ -55,7 +54,7 @@ func networkProbe(runner wsl.Runner, resolve HostResolver) health.Probe {
 		}
 
 		lctx, cancel := context.WithTimeout(ctx, linuxLookupBudget)
-		_, linuxErr := runner(lctx, "--distribution", distro, "--", "getent", "hosts", dnsCheckHost)
+		linuxErr := wsl.Resolve(lctx, runner, distro, dnsCheckHost)
 		timedOut := errors.Is(lctx.Err(), context.DeadlineExceeded)
 		cancel()
 		if linuxErr == nil {
@@ -89,11 +88,13 @@ func networkProbe(runner wsl.Runner, resolve HostResolver) health.Probe {
 			reason += " (current nameserver " + ns + ")"
 		}
 		return envorcav1.ComponentStatus{
-			Status:  envorcav1.Status_CRITICAL,
-			Code:    health.CodeWSLDNSFailed,
-			Summary: "DNS " + failure + " inside " + distro + " but works on Windows",
-			Reason:  reason + ".",
-			Recommendation: "Restart WSL with `wsl --shutdown`. If you use a VPN, set `dnsTunneling=true` " +
+			Status:               envorcav1.Status_CRITICAL,
+			Code:                 health.CodeWSLDNSFailed,
+			SafeToFix:            true,
+			RequiresConfirmation: true,
+			Summary:              "DNS " + failure + " inside " + distro + " but works on Windows",
+			Reason:               reason + ".",
+			Recommendation: "Restart WSL (`envorca repair` can do it). If you use a VPN, set `dnsTunneling=true` " +
 				"(or `networkingMode=mirrored`) under [wsl2] in %UserProfile%\\.wslconfig, then restart WSL.",
 		}
 	}

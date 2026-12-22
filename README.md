@@ -117,8 +117,9 @@ A root-level `--config` flag is available on all commands. When provided, the CL
 |---|---|---|
 | `wsl.start` | The default distribution failed to start | Not required |
 | `wsl.restart` | WSL failed to start, could not be queried, or is broken; runs `wsl --shutdown`, then boots the default distribution | Required (interrupts running distributions) |
+| `network.restart_wsl` | DNS fails inside the distribution but works on Windows (`WSL_DNS_FAILED`); restarts WSL so it regenerates its DNS settings, then verifies a lookup works. If DNS is still broken (typically a VPN), the result points to the `.wslconfig` fix | Required (interrupts running distributions) |
 
-Each action is verified after it runs and its outcome is recorded in the repair history. Once one action repairs a component, later actions for the same component are skipped. Other problems (Docker daemon stopped, outdated kernel, missing distribution) get a recommended manual fix in `doctor` but are not repaired automatically yet.
+Each action is verified after it runs and its outcome is recorded in the repair history. Once one action repairs a component, later actions for the same component are skipped. Other problems (Docker daemon stopped, outdated kernel, missing distribution, being offline) get a recommended manual fix in `doctor` but are not repaired automatically yet.
 
 ---
 

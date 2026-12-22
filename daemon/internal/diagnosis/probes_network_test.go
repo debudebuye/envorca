@@ -57,6 +57,9 @@ func TestNetworkProbeWSLDNSBroken(t *testing.T) {
 	if !strings.Contains(st.Reason, "172.20.0.1") {
 		t.Errorf("reason should name the nameserver: %q", st.Reason)
 	}
+	if !st.SafeToFix || !st.RequiresConfirmation {
+		t.Errorf("WSL DNS failure should be fixable with confirmation: safe=%v confirm=%v", st.SafeToFix, st.RequiresConfirmation)
+	}
 	if !strings.Contains(st.Recommendation, "dnsTunneling") {
 		t.Errorf("recommendation should mention dnsTunneling: %q", st.Recommendation)
 	}

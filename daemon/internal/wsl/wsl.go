@@ -138,6 +138,17 @@ func Boot(ctx context.Context, run Runner, distro string) error {
 	return err
 }
 
+// DNSCheckHost is the name resolved to test DNS inside a distribution: a
+// developer-relevant host with highly available DNS.
+const DNSCheckHost = "github.com"
+
+// Resolve looks up host inside the distribution with getent (no shell, no
+// extra packages) and returns nil when it resolves.
+func Resolve(ctx context.Context, run Runner, distro, host string) error {
+	_, err := run(ctx, "--distribution", distro, "--", "getent", "hosts", host)
+	return err
+}
+
 // Shutdown stops the WSL virtual machine. Affects all distributions.
 func Shutdown(ctx context.Context, run Runner) error {
 	_, err := run(ctx, "--shutdown")
