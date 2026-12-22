@@ -31,6 +31,9 @@ type Options struct {
 	// WSLRunner is the wsl.exe invocation runner. Defaults to
 	// wsl.DefaultRunner when nil.
 	WSLRunner wsl.Runner
+	// HostResolver resolves names on the Windows side for the network
+	// probe. Defaults to the system resolver when nil.
+	HostResolver HostResolver
 	// RuntimeDriver is the container bridge. Defaults to a Docker driver
 	// using WSLRunner when nil.
 	RuntimeDriver runtime.Driver
@@ -41,6 +44,9 @@ type Options struct {
 func Registry(opts Options) (*health.Registry, error) {
 	if opts.WSLRunner == nil {
 		opts.WSLRunner = wsl.DefaultRunner()
+	}
+	if opts.HostResolver == nil {
+		opts.HostResolver = defaultHostResolver
 	}
 	if opts.RuntimeDriver == nil {
 		opts.RuntimeDriver = runtime.NewDocker(opts.WSLRunner)
@@ -57,6 +63,7 @@ func Registry(opts Options) (*health.Registry, error) {
 		{"virtualization", virtualizationProbe(), 3 * time.Second},
 		{"wsl", wslProbe(opts.WSLRunner), 8 * time.Second},
 		{"linux_kernel", kernelProbe(opts.WSLRunner), 3 * time.Second},
+		{"network", networkProbe(opts.WSLRunner, opts.HostResolver), 12 * time.Second},
 		{"resources", resourcesProbe(), time.Second},
 		{"container_runtime", containerProbe(opts.RuntimeDriver, opts.WSLRunner), 8 * time.Second},
 	}
