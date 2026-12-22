@@ -84,6 +84,7 @@ func wslProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_CRITICAL,
 				Summary:        "WSL is not installed",
+				Code:           health.CodeWSLNotInstalled,
 				Reason:         "Envorca requires WSL2 to run Linux containers.",
 				Recommendation: "Enable WSL2 (optional Windows component); on Windows 11 run `wsl --install`.",
 				SafeToFix:      false,
@@ -94,6 +95,7 @@ func wslProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_CRITICAL,
 				Summary:        "could not query WSL status",
+				Code:           health.CodeWSLQueryFailed,
 				Reason:         "WSL is broken or the Virtual Machine Platform is unavailable.",
 				Recommendation: "Restart the WSL environment or repair Windows virtualization.",
 				SafeToFix:      true,
@@ -103,6 +105,7 @@ func wslProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_WARNING,
 				Summary:        "no default Linux distribution",
+				Code:           health.CodeWSLNoDistro,
 				Reason:         "Containers need a Linux distribution to run in.",
 				Recommendation: "Install a distribution (e.g. `wsl --install -d Ubuntu`).",
 				SafeToFix:      false,
@@ -122,6 +125,7 @@ func wslProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:               envorcav1.Status_CRITICAL,
 				Summary:              "Linux environment failed to start",
+				Code:                 health.CodeWSLBootFailed,
 				Reason:               "Containers cannot start while the WSL environment is broken.",
 				Recommendation:       "Restart the WSL environment.",
 				SafeToFix:            true,
@@ -165,6 +169,7 @@ func kernelProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_WARNING,
 				Summary:        fmt.Sprintf("kernel %s is older than the required %d.%d", kv, minKernelMajor, minKernelMinor),
+				Code:           health.CodeKernelOutdated,
 				Reason:         "An outdated WSL kernel can cause VM and container stability problems.",
 				Recommendation: "Update WSL: run `wsl --update` from an elevated shell.",
 				SafeToFix:      false,
@@ -238,6 +243,7 @@ func containerProbe(driver runtime.Driver, runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:  envorcav1.Status_UNKNOWN,
 				Summary: "cannot reach container runtime",
+				Code:    health.CodeDockerUnreachable,
 				Reason:  info.Err.Error(),
 			}
 		}
@@ -245,6 +251,7 @@ func containerProbe(driver runtime.Driver, runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_WARNING,
 				Summary:        "Docker CLI is not installed in the default distribution",
+				Code:           health.CodeDockerCLIMissing,
 				Reason:         "Development containers need the Docker CLI inside the WSL distribution.",
 				Recommendation: "Install Docker (e.g. `sudo apt-get install docker.io` inside the distribution) or use Docker Desktop with WSL integration enabled.",
 				SafeToFix:      false,
@@ -254,6 +261,7 @@ func containerProbe(driver runtime.Driver, runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_CRITICAL,
 				Summary:        "Docker CLI present but the Docker daemon is not responding",
+				Code:           health.CodeDockerDaemonDown,
 				Reason:         "Containers cannot run while the Docker daemon is stopped.",
 				Recommendation: "Start the Docker service (`sudo service docker start` in the distribution) or start Docker Desktop.",
 				SafeToFix:      false,

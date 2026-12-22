@@ -25,6 +25,7 @@ func windowsProbe() health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:  envorcav1.Status_CRITICAL,
 				Summary: "could not read Windows version",
+				Code:    health.CodeWindowsVersionUnreadable,
 				Reason:  "Envorca is a Windows application; a readable OS version is required.",
 			}
 		}
@@ -56,8 +57,9 @@ func virtualizationProbe() health.Probe {
 // diagnoseVirtualization explains why WSL2 cannot run. Checks run from
 // cheapest to most expensive and stop at the first definitive cause.
 func diagnoseVirtualization(ctx context.Context) envorcav1.ComponentStatus {
-	crit := func(summary, reason, rec string) envorcav1.ComponentStatus {
+	crit := func(code, summary, reason, rec string) envorcav1.ComponentStatus {
 		return envorcav1.ComponentStatus{
+			Code:           code,
 			Status:         envorcav1.Status_CRITICAL,
 			Summary:        summary,
 			Reason:         reason,
@@ -67,11 +69,11 @@ func diagnoseVirtualization(ctx context.Context) envorcav1.ComponentStatus {
 	}
 
 	if cpu, slat := virtualizationFirmware(); !cpu {
-		return crit("CPU virtualization is disabled",
+		return crit(health.CodeVirtualizationDisabled, "CPU virtualization is disabled",
 			"WSL2 cannot run while virtualization is turned off in the processor or firmware.",
 			"Enable Intel VT-x or AMD-V (virtualization) in BIOS/UEFI and/or in Windows' 'Virtual Machine Platform' settings.")
 	} else if !slat {
-		return crit("CPU second-level address translation unavailable",
+		return crit(health.CodeSLATUnavailable, "CPU second-level address translation unavailable",
 			"WSL2 needs SLAT/EPT support to run a hypervisor.",
 			"Enable the virtualization technology for the platform in BIOS/UEFI and confirm CPU SLAT support.")
 	}
@@ -81,24 +83,24 @@ func diagnoseVirtualization(ctx context.Context) envorcav1.ComponentStatus {
 		_ = installed
 		_ = running
 	} else if !installed {
-		return crit("Virtual Machine Platform is not installed",
+		return crit(health.CodeVMPlatformMissing, "Virtual Machine Platform is not installed",
 			"WSL2 depends on the 'Virtual Machine Platform' optional feature; without it no Hyper-V VM can start.",
 			"Enable it: run `wsl --install` or `dism /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart` from an elevated shell, then reboot.")
 	} else if !running {
-		return crit("Hyper-V host service is stopped",
+		return crit(health.CodeVMComputeStopped, "Hyper-V host service is stopped",
 			"The vmcompute service (Virtual Machine Platform) is installed but not running.",
 			"Start the service: run `net start vmcompute` from an elevated shell, or restart Windows.")
 	}
 
 	if installed, running, err := serviceState(ctx, "WslService"); err == nil {
 		if installed && !running {
-			return crit("WSL service is stopped",
+			return crit(health.CodeWSLServiceStopped, "WSL service is stopped",
 				"The WSL service is installed but not running.",
 				"Start it: run `net start WslService` from an elevated shell, or run `wsl --shutdown` and start again.")
 		}
 	}
 
-	return crit("CPU virtualization or Virtual Machine Platform unavailable",
+	return crit(health.CodeVirtualizationUnknown, "CPU virtualization or Virtual Machine Platform unavailable",
 		"WSL2 cannot run without virtualization support enabled in firmware and the VirtualMachinePlatform Windows feature.",
 		"Enable virtualization in BIOS/UEFI and enable the 'Virtual Machine Platform' and 'Windows Subsystem for Linux' features.",
 	)
