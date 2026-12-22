@@ -9,7 +9,7 @@ development stack, explains what is broken in plain language, and repairs
 it safely. No admin rights required.
 
 WHAT IT DOES
-  doctor    diagnose the whole WSL2 + Docker environment (7 health probes)
+  doctor    diagnose the whole WSL2 + Docker environment (8 health probes)
   repair    propose and apply safe fixes, with confirmation (today:
             start / restart WSL; other issues get a manual recommendation)
   status    quick overall health overview

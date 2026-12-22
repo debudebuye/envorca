@@ -29,6 +29,7 @@ ENVORCA DOCTOR
   virtualization         HEALTHY   CPU virtualization and Virtual Machine Platform available
   wsl                    HEALTHY   WSL2 ready; default distro Ubuntu-24.04 (running)
   linux_kernel           HEALTHY   6.6.13.1-2
+  network                HEALTHY   DNS works inside Ubuntu-24.04
   resources              HEALTHY   memory: 31.8 GB installed, 14.2 GB available
   container_runtime      HEALTHY   Docker ready (server 27.5.1); 3 running, 5 total
 
@@ -68,7 +69,7 @@ All repairs applied. Run 'envorca doctor' to confirm.
 
 | Capability | How |
 |---|---|
-| **Detects** problems across your entire WSL2/Docker stack | Seven health probes covering: daemon health, Windows OS, virtualization firmware + services, WSL lifecycle, Linux kernel version, system memory, and Docker container runtime |
+| **Detects** problems across your entire WSL2/Docker stack | Eight health probes covering: daemon health, Windows OS, virtualization firmware + services, WSL lifecycle, Linux kernel version, DNS inside WSL, system memory, and Docker container runtime. Every problem carries a stable code (e.g. `WSL_BOOT_FAILED`) |
 | **Watches** in the background | The daemon re-checks every 5 minutes (configurable), publishes an event when a component changes state, and can optionally auto-apply safe repairs. Background checks never boot an idle WSL distribution |
 | **Explains** problems in plain language | Every probe returns: what is wrong, why it matters, and Envorca's recommendation |
 | **Fixes** problems safely | Recovery actions follow a `diagnose → propose → confirm → execute → verify` flow; destructive actions always require explicit user confirmation |
@@ -86,6 +87,7 @@ All repairs applied. Run 'envorca doctor' to confirm.
 | `virtualization` | CPU virtualization firmware (VT-x/AMD-V), SLAT, `vmcompute` and `WslService` services |
 | `wsl` | WSL is installed, default distribution exists, distribution boots successfully |
 | `linux_kernel` | WSL kernel version ≥ 5.10 |
+| `network` | DNS resolves inside the default distribution; if not, checks Windows to tell broken WSL DNS (VPN, stale `resolv.conf`) apart from being offline |
 | `resources` | Installed and available system memory (informational; never raises a warning) |
 | `container_runtime` | Docker CLI installed in WSL, Docker daemon answering, running/total container count |
 
