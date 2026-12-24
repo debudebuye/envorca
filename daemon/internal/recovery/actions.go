@@ -9,9 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	envorcav1 "envorca.dev/envorca/api/gen/go/envorca/v1"
+	"envorca.dev/envorca/daemon/internal/health"
 	"envorca.dev/envorca/daemon/internal/wsl"
 )
 
@@ -42,6 +42,7 @@ func New(runner wsl.Runner) *Recovery {
 		actions: []Action{
 			WSLStartAction{},
 			WSLRestartAction{},
+			DNSRestartAction{},
 		},
 	}
 }
@@ -116,10 +117,19 @@ func wslCritical(components []*envorcav1.ComponentStatus, predicate func(*envorc
 	return false
 }
 
-func summaryHas(c *envorcav1.ComponentStatus, keywords ...string) bool {
-	s := strings.ToLower(c.Summary)
-	for _, k := range keywords {
-		if strings.Contains(s, k) {
+// critical reports whether component id is CRITICAL with one of the codes.
+func critical(components []*envorcav1.ComponentStatus, id string, codes ...string) bool {
+	for _, c := range components {
+		if c.Id == id && c.Status == envorcav1.Status_CRITICAL && hasCode(c, codes...) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCode(c *envorcav1.ComponentStatus, codes ...string) bool {
+	for _, k := range codes {
+		if c.Code == k {
 			return true
 		}
 	}
@@ -139,7 +149,7 @@ func (WSLStartAction) Description() string {
 func (WSLStartAction) RequiresConfirmation() bool { return false }
 func (WSLStartAction) CanExecute(c []*envorcav1.ComponentStatus) bool {
 	return wslCritical(c, func(s *envorcav1.ComponentStatus) bool {
-		return summaryHas(s, "failed to start")
+		return hasCode(s, health.CodeWSLBootFailed)
 	})
 }
 func (WSLStartAction) Execute(ctx context.Context, runner wsl.Runner) error {
@@ -171,7 +181,7 @@ func (WSLRestartAction) Description() string {
 func (WSLRestartAction) RequiresConfirmation() bool { return true }
 func (WSLRestartAction) CanExecute(c []*envorcav1.ComponentStatus) bool {
 	return wslCritical(c, func(s *envorcav1.ComponentStatus) bool {
-		return summaryHas(s, "failed to start", "could not query", "broken")
+		return hasCode(s, health.CodeWSLBootFailed, health.CodeWSLQueryFailed)
 	})
 }
 func (WSLRestartAction) Execute(ctx context.Context, runner wsl.Runner) error {
@@ -190,4 +200,48 @@ func (WSLRestartAction) Verify(ctx context.Context, runner wsl.Runner) error {
 		return err
 	}
 	return wsl.Boot(ctx, runner, distro)
+}
+
+// DNSRestartAction restarts the WSL virtual machine to fix DNS inside the
+// default distribution. A restart regenerates /etc/resolv.conf and resets
+// WSL's virtual network, which clears the common "DNS broke after sleep or a
+// network change" case. It cannot fix a VPN that blocks WSL traffic; the
+// verification step says so. Interrupts all running distributions, so it
+// always requires confirmation.
+type DNSRestartAction struct{}
+
+func (DNSRestartAction) ID() string          { return "network.restart_wsl" }
+func (DNSRestartAction) ComponentID() string { return "network" }
+func (DNSRestartAction) Summary() string     { return "Restart WSL to repair DNS" }
+func (DNSRestartAction) Description() string {
+	return "Stops and restarts the WSL virtual machine so it regenerates its DNS settings. " +
+		"Running distributions are interrupted; no user data is removed."
+}
+func (DNSRestartAction) RequiresConfirmation() bool { return true }
+func (DNSRestartAction) CanExecute(c []*envorcav1.ComponentStatus) bool {
+	// When WSL itself is broken the DNS lookup fails too; the WSL repairs
+	// handle that case, so do not offer a second restart.
+	wslBroken := wslCritical(c, func(*envorcav1.ComponentStatus) bool { return true })
+	return !wslBroken && critical(c, "network", health.CodeWSLDNSFailed)
+}
+func (DNSRestartAction) Execute(ctx context.Context, runner wsl.Runner) error {
+	if err := wsl.Shutdown(ctx, runner); err != nil {
+		return err
+	}
+	distro, err := wsl.DefaultDistro(ctx, runner)
+	if err != nil {
+		return err
+	}
+	return wsl.Boot(ctx, runner, distro)
+}
+func (DNSRestartAction) Verify(ctx context.Context, runner wsl.Runner) error {
+	distro, err := wsl.DefaultDistro(ctx, runner)
+	if err != nil {
+		return err
+	}
+	if err := wsl.Resolve(ctx, runner, distro, wsl.DNSCheckHost); err != nil {
+		return errors.New("DNS still fails after the restart; if you use a VPN, set dnsTunneling=true " +
+			"(or networkingMode=mirrored) under [wsl2] in %UserProfile%\\.wslconfig and restart WSL")
+	}
+	return nil
 }

@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/banner.svg" alt="Envorca — Linux development on Windows just work" width="700"></p>
+<p align="center"><img src="assets/banner.svg" alt="Envorca — Linux development on Windows just works" width="700"></p>
 
 <p align="center">
   <strong>Envorca makes Linux development on Windows just work.</strong>
@@ -29,6 +29,7 @@ ENVORCA DOCTOR
   virtualization         HEALTHY   CPU virtualization and Virtual Machine Platform available
   wsl                    HEALTHY   WSL2 ready; default distro Ubuntu-24.04 (running)
   linux_kernel           HEALTHY   6.6.13.1-2
+  network                HEALTHY   DNS works inside Ubuntu-24.04
   resources              HEALTHY   memory: 31.8 GB installed, 14.2 GB available
   container_runtime      HEALTHY   Docker ready (server 27.5.1); 3 running, 5 total
 
@@ -68,7 +69,8 @@ All repairs applied. Run 'envorca doctor' to confirm.
 
 | Capability | How |
 |---|---|
-| **Detects** problems across your entire WSL2/Docker stack | Seven health probes covering: daemon health, Windows OS, virtualization firmware + services, WSL lifecycle, Linux kernel version, system memory, and Docker container runtime |
+| **Detects** problems across your entire WSL2/Docker stack | Eight health probes covering: daemon health, Windows OS, virtualization firmware + services, WSL lifecycle, Linux kernel version, DNS inside WSL, system memory, and Docker container runtime. Every problem carries a stable code (e.g. `WSL_BOOT_FAILED`) |
+| **Watches** in the background | The daemon re-checks every 5 minutes (configurable), publishes an event when a component changes state, and can optionally auto-apply safe repairs. Background checks never boot an idle WSL distribution |
 | **Explains** problems in plain language | Every probe returns: what is wrong, why it matters, and Envorca's recommendation |
 | **Fixes** problems safely | Recovery actions follow a `diagnose → propose → confirm → execute → verify` flow; destructive actions always require explicit user confirmation |
 | **Remembers** environment history | Diagnostic snapshots and repair outcomes are recorded in a local SQLite database with bounded retention (200 diagnostics, 1000 repairs) |
@@ -85,7 +87,8 @@ All repairs applied. Run 'envorca doctor' to confirm.
 | `virtualization` | CPU virtualization firmware (VT-x/AMD-V), SLAT, `vmcompute` and `WslService` services |
 | `wsl` | WSL is installed, default distribution exists, distribution boots successfully |
 | `linux_kernel` | WSL kernel version ≥ 5.10 |
-| `resources` | Installed and available system memory |
+| `network` | DNS resolves inside the default distribution; if not, checks Windows to tell broken WSL DNS (VPN, stale `resolv.conf`) apart from being offline |
+| `resources` | Installed and available system memory (informational; never raises a warning) |
 | `container_runtime` | Docker CLI installed in WSL, Docker daemon answering, running/total container count |
 
 ---
@@ -98,13 +101,25 @@ All repairs applied. Run 'envorca doctor' to confirm.
 | `envorca stop` | Gracefully shut the daemon down |
 | `envorca status` | Daemon state, overall health, and per-component summary |
 | `envorca doctor` | Detailed per-component diagnosis: what's wrong, why, and how to fix it |
-| `envorca repair [--yes]` | Propose and apply safe, deterministic repair actions |
-| `envorca events [--replay]` | Stream daemon events (startup, repairs, lifecycle) |
-| `envorca history [--limit N]` | View recorded diagnostic snapshots and repair outcomes |
+| `envorca repair [-y\|--yes]` | Propose and apply safe, deterministic repair actions (`--yes` skips the prompt) |
+| `envorca events [--replay=false]` | Stream daemon events (startup, repairs, lifecycle); replays the last 256 events first by default |
+| `envorca history [--limit N]` | View recorded diagnostic snapshots and repair outcomes (default 20, max 500) |
 | `envorca ping` | Check daemon liveness and version |
-| `envorca version` | Print CLI version |
+| `envorca version` | Print CLI version and build commit, e.g. `0.1.0-dev (3690c1b)` |
 
 A root-level `--config` flag is available on all commands. When provided, the CLI reads the config file's `socket` setting to locate the daemon, honoring the same endpoint resolution rule as the daemon itself (see `docs/configuration.md`).
+
+---
+
+## Repair actions
+
+| Action | When it is offered | Confirmation |
+|---|---|---|
+| `wsl.start` | The default distribution failed to start | Not required |
+| `wsl.restart` | WSL failed to start, could not be queried, or is broken; runs `wsl --shutdown`, then boots the default distribution | Required (interrupts running distributions) |
+| `network.restart_wsl` | DNS fails inside the distribution but works on Windows (`WSL_DNS_FAILED`); restarts WSL so it regenerates its DNS settings, then verifies a lookup works. If DNS is still broken (typically a VPN), the result points to the `.wslconfig` fix | Required (interrupts running distributions) |
+
+Each action is verified after it runs and its outcome is recorded in the repair history. Once one action repairs a component, later actions for the same component are skipped. Other problems (Docker daemon stopped, outdated kernel, missing distribution, being offline) get a recommended manual fix in `doctor` but are not repaired automatically yet.
 
 ---
 
@@ -112,7 +127,9 @@ A root-level `--config` flag is available on all commands. When provided, the CL
 
 ### Install
 
-Build from source (requires Go 1.27+):
+Download the prebuilt Windows binaries: every push to `main` publishes `envorca-windows-amd64.zip` to the rolling [`nightly` release](https://github.com/debudebuye/envorca/releases/tag/nightly). Unzip it and keep `envorca.exe` and `envorcad.exe` in the same folder.
+
+Or build from source (requires Go 1.27+):
 
 ```sh
 git clone https://github.com/debudebuye/envorca.git
@@ -176,7 +193,7 @@ daemon/        the Envorca daemon (envorcad) — sole owner of infrastructure lo
 cli/           thin command-line client (envorca)
 scripts/       proto generation, dev and integration helpers
 docs/          configuration guide + architecture decision records (ADRs)
-.github/       CI workflows (build, test, Windows integration)
+.github/       CI workflows (build, test, Windows integration, nightly release)
 ```
 
 ### Architecture decision records
@@ -198,6 +215,8 @@ Envorca uses an optional YAML config file. When absent, platform defaults apply.
 | `state_dir` | `%LOCALAPPDATA%\Envorca` | `~/.local/share/envorca` |
 | `log_level` | `info` | `info` |
 | `socket` | `\\.\pipe\envorca` | `<state_dir>/run/envorca.sock` |
+| `monitor_interval` | `5m` (`0` disables) | `5m` (`0` disables) |
+| `auto_repair` | `false` | `false` |
 
 ```yaml
 # Example config.yaml
@@ -206,7 +225,15 @@ log_level: debug
 socket: \\.\pipe\envorca
 ```
 
-Override with `--config path/to/config.yaml` or `ENVORCA_CONFIG=path/to/config.yaml`. See [`docs/configuration.md`](docs/configuration.md) for the full reference.
+Override with `--config path/to/config.yaml` or `ENVORCA_CONFIG=path/to/config.yaml`.
+
+| Environment variable | Purpose |
+|---|---|
+| `ENVORCA_CONFIG` | Path to the config file (same as `--config`) |
+| `ENVORCA_SOCKET` | Override the IPC endpoint when the config sets no `socket` |
+| `ENVORCA_DAEMON_BIN` | Path to `envorcad` for `envorca start` (default: next to the CLI, then `PATH`) |
+
+Under `state_dir` the daemon keeps `state.db` (SQLite history), `logs/` (daemon and startup logs) and `run/envorca.pid`. `envorcad --version` prints the daemon version. See [`docs/configuration.md`](docs/configuration.md) for the full reference.
 
 ---
 
@@ -233,12 +260,12 @@ Integration tests:
 
 ## Roadmap
 
-- [ ] **M1 — Foundation** ✅ daemon, CLI, gRPC API, IPC, events, state, logging
-- [ ] **M2 — Doctor & Repair** ✅ health probes, recovery actions, history, diagnostics
-- [ ] **M3 — Production Readiness** ✅ CI, tests, build tooling, documentation
-- [ ] **M4 — Desktop UI** TUI or native app using the same gRPC API
-- [ ] **M5 — Advanced Repair** Docker daemon restart, `wsl --update`, more recovery actions
-- [ ] **M6 — Multi-project** Per-project health context and container awareness
+- [x] **M1 — Foundation**: daemon, CLI, gRPC API, IPC, events, state, logging
+- [x] **M2 — Doctor & Repair**: health probes, recovery actions, history, diagnostics
+- [x] **M3 — Production Readiness**: CI, tests, build tooling, documentation
+- [ ] **M4 — Desktop UI**: TUI or native app using the same gRPC API
+- [ ] **M5 — Advanced Repair**: Docker daemon restart, `wsl --update`, more recovery actions
+- [ ] **M6 — Multi-project**: per-project health context and container awareness
 
 ---
 

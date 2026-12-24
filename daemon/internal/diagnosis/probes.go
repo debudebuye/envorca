@@ -31,6 +31,9 @@ type Options struct {
 	// WSLRunner is the wsl.exe invocation runner. Defaults to
 	// wsl.DefaultRunner when nil.
 	WSLRunner wsl.Runner
+	// HostResolver resolves names on the Windows side for the network
+	// probe. Defaults to the system resolver when nil.
+	HostResolver HostResolver
 	// RuntimeDriver is the container bridge. Defaults to a Docker driver
 	// using WSLRunner when nil.
 	RuntimeDriver runtime.Driver
@@ -41,6 +44,9 @@ type Options struct {
 func Registry(opts Options) (*health.Registry, error) {
 	if opts.WSLRunner == nil {
 		opts.WSLRunner = wsl.DefaultRunner()
+	}
+	if opts.HostResolver == nil {
+		opts.HostResolver = defaultHostResolver
 	}
 	if opts.RuntimeDriver == nil {
 		opts.RuntimeDriver = runtime.NewDocker(opts.WSLRunner)
@@ -57,8 +63,9 @@ func Registry(opts Options) (*health.Registry, error) {
 		{"virtualization", virtualizationProbe(), 3 * time.Second},
 		{"wsl", wslProbe(opts.WSLRunner), 8 * time.Second},
 		{"linux_kernel", kernelProbe(opts.WSLRunner), 3 * time.Second},
+		{"network", networkProbe(opts.WSLRunner, opts.HostResolver), 12 * time.Second},
 		{"resources", resourcesProbe(), time.Second},
-		{"container_runtime", containerProbe(opts.RuntimeDriver), 8 * time.Second},
+		{"container_runtime", containerProbe(opts.RuntimeDriver, opts.WSLRunner), 8 * time.Second},
 	}
 	for _, e := range entries {
 		p := e.probe
@@ -84,6 +91,7 @@ func wslProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_CRITICAL,
 				Summary:        "WSL is not installed",
+				Code:           health.CodeWSLNotInstalled,
 				Reason:         "Envorca requires WSL2 to run Linux containers.",
 				Recommendation: "Enable WSL2 (optional Windows component); on Windows 11 run `wsl --install`.",
 				SafeToFix:      false,
@@ -94,6 +102,7 @@ func wslProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_CRITICAL,
 				Summary:        "could not query WSL status",
+				Code:           health.CodeWSLQueryFailed,
 				Reason:         "WSL is broken or the Virtual Machine Platform is unavailable.",
 				Recommendation: "Restart the WSL environment or repair Windows virtualization.",
 				SafeToFix:      true,
@@ -103,15 +112,27 @@ func wslProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_WARNING,
 				Summary:        "no default Linux distribution",
+				Code:           health.CodeWSLNoDistro,
 				Reason:         "Containers need a Linux distribution to run in.",
 				Recommendation: "Install a distribution (e.g. `wsl --install -d Ubuntu`).",
 				SafeToFix:      false,
+			}
+		}
+		// A passive check must not boot a stopped distribution: report it as
+		// stopped instead of testing that it starts.
+		if health.IsPassive(ctx) {
+			if running, err := wsl.DefaultRunning(ctx, runner); err == nil && !running {
+				return envorcav1.ComponentStatus{
+					Status:  envorcav1.Status_HEALTHY,
+					Summary: "WSL2 ready; default distro " + distro + " (stopped; boots on demand)",
+				}
 			}
 		}
 		if err := wsl.Boot(ctx, runner, distro); err != nil {
 			return envorcav1.ComponentStatus{
 				Status:               envorcav1.Status_CRITICAL,
 				Summary:              "Linux environment failed to start",
+				Code:                 health.CodeWSLBootFailed,
 				Reason:               "Containers cannot start while the WSL environment is broken.",
 				Recommendation:       "Restart the WSL environment.",
 				SafeToFix:            true,
@@ -155,6 +176,7 @@ func kernelProbe(runner wsl.Runner) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_WARNING,
 				Summary:        fmt.Sprintf("kernel %s is older than the required %d.%d", kv, minKernelMajor, minKernelMinor),
+				Code:           health.CodeKernelOutdated,
 				Reason:         "An outdated WSL kernel can cause VM and container stability problems.",
 				Recommendation: "Update WSL: run `wsl --update` from an elevated shell.",
 				SafeToFix:      false,
@@ -212,16 +234,23 @@ func gb(n uint64) float64 {
 // default WSL distribution (ADR-0001). It reports UNKNOWN when there is no
 // Linux environment to run in, WARNING when docker is not installed, and
 // CRITICAL when the docker daemon is not answering.
-func containerProbe(driver runtime.Driver) health.Probe {
+func containerProbe(driver runtime.Driver, runner wsl.Runner) health.Probe {
 	return func(ctx context.Context) envorcav1.ComponentStatus {
 		if !wsl.Available() {
 			return envorcav1.ComponentStatus{Status: envorcav1.Status_UNKNOWN, Summary: "WSL not installed; container check skipped"}
+		}
+		// Running docker inside a stopped distribution would boot it.
+		if health.IsPassive(ctx) {
+			if running, err := wsl.DefaultRunning(ctx, runner); err == nil && !running {
+				return health.Skipped()
+			}
 		}
 		info := driver.Ping(ctx)
 		if info.Err != nil {
 			return envorcav1.ComponentStatus{
 				Status:  envorcav1.Status_UNKNOWN,
 				Summary: "cannot reach container runtime",
+				Code:    health.CodeDockerUnreachable,
 				Reason:  info.Err.Error(),
 			}
 		}
@@ -229,6 +258,7 @@ func containerProbe(driver runtime.Driver) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_WARNING,
 				Summary:        "Docker CLI is not installed in the default distribution",
+				Code:           health.CodeDockerCLIMissing,
 				Reason:         "Development containers need the Docker CLI inside the WSL distribution.",
 				Recommendation: "Install Docker (e.g. `sudo apt-get install docker.io` inside the distribution) or use Docker Desktop with WSL integration enabled.",
 				SafeToFix:      false,
@@ -238,6 +268,7 @@ func containerProbe(driver runtime.Driver) health.Probe {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_CRITICAL,
 				Summary:        "Docker CLI present but the Docker daemon is not responding",
+				Code:           health.CodeDockerDaemonDown,
 				Reason:         "Containers cannot run while the Docker daemon is stopped.",
 				Recommendation: "Start the Docker service (`sudo service docker start` in the distribution) or start Docker Desktop.",
 				SafeToFix:      false,

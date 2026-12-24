@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	envorcav1 "envorca.dev/envorca/api/gen/go/envorca/v1"
+	"envorca.dev/envorca/daemon/internal/health"
 	"envorca.dev/envorca/daemon/internal/wsl"
 )
 
@@ -34,7 +35,7 @@ func TestRegistryRegistersAllComponents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Registry: %v", err)
 	}
-	want := []string{"daemon", "windows", "virtualization", "wsl", "linux_kernel", "resources", "container_runtime"}
+	want := []string{"daemon", "windows", "virtualization", "wsl", "linux_kernel", "network", "resources", "container_runtime"}
 	comps := reg.Snapshot(context.Background())
 	if len(comps) != len(want) {
 		t.Fatalf("got %d components, want %d", len(comps), len(want))
@@ -69,8 +70,8 @@ func TestWSLProbeBootFailureIsCriticalAndRepairable(t *testing.T) {
 	if !st.SafeToFix {
 		t.Error("boot failure should be SafeToFix")
 	}
-	if !strings.Contains(st.Summary, "failed to start") {
-		t.Errorf("summary %q should mention failed to start", st.Summary)
+	if st.Code != health.CodeWSLBootFailed {
+		t.Errorf("code = %q, want %s (the code recovery matches on)", st.Code, health.CodeWSLBootFailed)
 	}
 }
 

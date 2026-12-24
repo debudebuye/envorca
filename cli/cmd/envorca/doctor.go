@@ -30,7 +30,7 @@ var doctorCmd = &cobra.Command{
 			return fmt.Errorf("connect: %w", err)
 		}
 		defer conn.Close()
-		st, err := client.GetStatus(ctx, conn, 20*time.Second)
+		st, err := client.GetStatus(ctx, conn, 30*time.Second)
 		if err != nil {
 			return fmt.Errorf("get status: %w", err)
 		}
@@ -107,6 +107,9 @@ func doctorDetails(c *envorcav1.ComponentStatus) []string {
 	}
 	if c.Recommendation != "" {
 		out = append(out, "Recommend: "+c.Recommendation)
+	}
+	if c.Code != "" {
+		out = append(out, "Code: "+c.Code)
 	}
 	return out
 }

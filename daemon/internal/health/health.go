@@ -96,6 +96,36 @@ func WithTimeout(p Probe, d time.Duration) Probe {
 	}
 }
 
+type passiveKey struct{}
+
+// WithPassive marks ctx for a passive check: probes must not change the
+// environment, e.g. boot a stopped WSL distribution. The background monitor
+// uses it so periodic checks never keep an idle WSL VM alive.
+func WithPassive(ctx context.Context) context.Context {
+	return context.WithValue(ctx, passiveKey{}, true)
+}
+
+// IsPassive reports whether ctx was marked by WithPassive.
+func IsPassive(ctx context.Context) bool {
+	v, _ := ctx.Value(passiveKey{}).(bool)
+	return v
+}
+
+// SkippedSummary is the summary of a component a passive check could not
+// evaluate without changing the environment.
+const SkippedSummary = "skipped: default distribution is idle"
+
+// Skipped is the status a probe returns when a passive check cannot evaluate
+// it. Callers keep the component's last known status instead.
+func Skipped() envorcav1.ComponentStatus {
+	return envorcav1.ComponentStatus{Status: envorcav1.Status_UNKNOWN, Summary: SkippedSummary}
+}
+
+// IsSkipped reports whether c came from Skipped.
+func IsSkipped(c *envorcav1.ComponentStatus) bool {
+	return c.Status == envorcav1.Status_UNKNOWN && c.Summary == SkippedSummary
+}
+
 // OverallStatus aggregates component states: any critical dominates, then
 // any warning, then unknown, else healthy.
 func OverallStatus(components []*envorcav1.ComponentStatus) envorcav1.Status {

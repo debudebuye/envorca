@@ -100,6 +100,22 @@ func DefaultDistro(ctx context.Context, run Runner) (string, error) {
 	return "", nil
 }
 
+// DefaultRunning reports whether the default distribution is running. It
+// reads `wsl --list --verbose`, which does not boot anything. It returns
+// false when there is no default distribution.
+func DefaultRunning(ctx context.Context, run Runner) (bool, error) {
+	distros, err := List(ctx, run)
+	if err != nil {
+		return false, err
+	}
+	for _, d := range distros {
+		if d.Default {
+			return d.Running, nil
+		}
+	}
+	return false, nil
+}
+
 // KernelVersion parses the WSL kernel version from `wsl --version`.
 func KernelVersion(ctx context.Context, run Runner) (string, error) {
 	out, err := run(ctx, "--version")
@@ -119,6 +135,17 @@ func KernelVersion(ctx context.Context, run Runner) (string, error) {
 // once a command inside it succeeds.
 func Boot(ctx context.Context, run Runner, distro string) error {
 	_, err := run(ctx, "--distribution", distro, "--", "echo", "envorca:boot")
+	return err
+}
+
+// DNSCheckHost is the name resolved to test DNS inside a distribution: a
+// developer-relevant host with highly available DNS.
+const DNSCheckHost = "github.com"
+
+// Resolve looks up host inside the distribution with getent (no shell, no
+// extra packages) and returns nil when it resolves.
+func Resolve(ctx context.Context, run Runner, distro, host string) error {
+	_, err := run(ctx, "--distribution", distro, "--", "getent", "hosts", host)
 	return err
 }
 

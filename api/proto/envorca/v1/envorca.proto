@@ -52,6 +52,10 @@ message ComponentStatus {
   string recommendation = 5;
   bool safe_to_fix = 6;
   bool requires_confirmation = 7;
+  // code is a stable, machine-readable problem identifier such as
+  // WSL_BOOT_FAILED. Empty when the component is healthy or the problem has
+  // no specific code. Repairs and clients match on code, never on summary.
+  string code = 8;
 }
 
 message GetStatusRequest {}

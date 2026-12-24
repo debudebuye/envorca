@@ -66,6 +66,7 @@ func startTestDaemon(t *testing.T) *harness {
 			return envorcav1.ComponentStatus{
 				Status:         envorcav1.Status_CRITICAL,
 				Summary:        "Linux environment failed to start",
+				Code:           health.CodeWSLBootFailed,
 				Recommendation: "Restart the WSL environment.",
 				SafeToFix:      true,
 			}

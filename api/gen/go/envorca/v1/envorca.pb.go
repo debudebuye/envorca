@@ -189,8 +189,12 @@ type ComponentStatus struct {
 	Recommendation       string                 `protobuf:"bytes,5,opt,name=recommendation,proto3" json:"recommendation,omitempty"`
 	SafeToFix            bool                   `protobuf:"varint,6,opt,name=safe_to_fix,json=safeToFix,proto3" json:"safe_to_fix,omitempty"`
 	RequiresConfirmation bool                   `protobuf:"varint,7,opt,name=requires_confirmation,json=requiresConfirmation,proto3" json:"requires_confirmation,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// code is a stable, machine-readable problem identifier such as
+	// WSL_BOOT_FAILED. Empty when the component is healthy or the problem has
+	// no specific code. Repairs and clients match on code, never on summary.
+	Code          string `protobuf:"bytes,8,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ComponentStatus) Reset() {
@@ -270,6 +274,13 @@ func (x *ComponentStatus) GetRequiresConfirmation() bool {
 		return x.RequiresConfirmation
 	}
 	return false
+}
+
+func (x *ComponentStatus) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
 }
 
 type GetStatusRequest struct {
@@ -1233,7 +1244,7 @@ const file_envorca_v1_envorca_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12!\n" +
 	"\fdaemon_state\x18\x02 \x01(\tR\vdaemonState\x12%\n" +
 	"\x0euptime_seconds\x18\x03 \x01(\x03R\ruptimeSeconds\x12\x16\n" +
-	"\x06socket\x18\x04 \x01(\tR\x06socket\"\xfc\x01\n" +
+	"\x06socket\x18\x04 \x01(\tR\x06socket\"\x90\x02\n" +
 	"\x0fComponentStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x12.envorca.v1.StatusR\x06status\x12\x18\n" +
@@ -1241,7 +1252,8 @@ const file_envorca_v1_envorca_proto_rawDesc = "" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12&\n" +
 	"\x0erecommendation\x18\x05 \x01(\tR\x0erecommendation\x12\x1e\n" +
 	"\vsafe_to_fix\x18\x06 \x01(\bR\tsafeToFix\x123\n" +
-	"\x15requires_confirmation\x18\a \x01(\bR\x14requiresConfirmation\"\x12\n" +
+	"\x15requires_confirmation\x18\a \x01(\bR\x14requiresConfirmation\x12\x12\n" +
+	"\x04code\x18\b \x01(\tR\x04code\"\x12\n" +
 	"\x10GetStatusRequest\"\x87\x02\n" +
 	"\x11EnvironmentStatus\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12!\n" +
